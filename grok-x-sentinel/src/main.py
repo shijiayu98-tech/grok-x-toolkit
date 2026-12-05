@@ -27,7 +27,8 @@ async def run_pipeline(
     async def process_topic(topic: str) -> bool:
         async with semaphore:
             try:
-                report = await grok.analyze_realtime_topic(topic)
+                async with asyncio.timeout(settings.xai_timeout_seconds):
+                    report = await grok.analyze_realtime_topic(topic)
                 if preview:
                     print_report(report)
                     return True
@@ -37,6 +38,9 @@ async def run_pipeline(
                 return False
             except ReportError as error:
                 LOGGER.error("话题 %r 处理失败（%s）", topic, error)
+                return False
+            except TimeoutError:
+                LOGGER.error("话题 %r 分析超过总时间限制", topic)
                 return False
             except httpx.HTTPError as error:
                 LOGGER.error("话题 %r 处理失败（%s）", topic, type(error).__name__)

@@ -16,7 +16,7 @@
 在 Windows PowerShell 查看文件哈希。
 
 ```powershell
-Get-FileHash .\grok-x-sentinel-v1.1.0.zip -Algorithm SHA256
+Get-FileHash .\grok-x-sentinel-v1.2.0.zip -Algorithm SHA256
 ```
 
 在 Linux 校验同一目录下的两个压缩包。只下载了一个项目时，可用 `sha256sum 文件名`，再对照校验清单中对应的行。
@@ -25,7 +25,7 @@ Get-FileHash .\grok-x-sentinel-v1.1.0.zip -Algorithm SHA256
 sha256sum -c SHA256SUMS.txt
 ```
 
-解压后，依次完成项目说明中的安装、配置自检和离线测试。需要验收实际 API 调用时，使用由部署方提供的密钥。Sentinel 可以先预览报告，再启用通知。
+解压后，在项目目录运行 `python install.py`，自动创建 `.venv`、安装并检查依赖，以及首次生成 `.env`。安装脚本会输出对应平台的配置自检命令。MCP 项目还会生成带绝对路径的 `mcp-client.json`。填写部署方提供的密钥后执行自检，Sentinel 可以先预览报告，再启用通知。重复安装会保留已有 `.env`。
 
 ## 获取开发源码
 
@@ -34,7 +34,7 @@ git clone https://github.com/shijiayu98-tech/grok-x-toolkit.git
 cd grok-x-toolkit
 ```
 
-用 `python scripts/build_release.py v1.1.0` 从当前 Git 提交构建两个 ZIP 和校验清单。版本变更见 [CHANGELOG.md](CHANGELOG.md)。
+用 `python scripts/build_release.py v1.2.0` 从当前 Git 提交构建两个 ZIP 和校验清单。版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可
 

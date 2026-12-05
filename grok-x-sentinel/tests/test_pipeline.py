@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import tempfile
@@ -47,6 +48,37 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         environment = patch.dict("os.environ", {}, clear=True)
         environment.start()
         self.addCleanup(environment.stop)
+
+    async def test_slow_topic_does_not_block_other_reports(self):
+        async def respond(request):
+            payload = json.loads(request.content)
+            topic = json.loads(payload["input"][1]["content"])["topic"]
+            if topic == "超时":
+                await asyncio.Event().wait()
+            return httpx.Response(200, json=upstream_reply())
+
+        settings = Settings(xai_api_key="local-test", target_topics=["超时", "正常"], _env_file=None)
+        settings = settings.model_copy(update={"xai_timeout_seconds": 0.02})
+        output = io.StringIO()
+        with redirect_stdout(output), self.assertLogs("src.main", "ERROR") as errors:
+            async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+                self.assertFalse(await run_pipeline(settings, client))
+        self.assertEqual(json.loads(output.getvalue())["topic"], "正常")
+        self.assertIn("超过总时间限制", errors.output[0])
+
+    async def test_slow_notification_does_not_block_other_destinations(self):
+        async def respond(request):
+            if request.url.host == "example.org":
+                await asyncio.Event().wait()
+            return httpx.Response(204)
+
+        settings = Settings(xai_api_key="local-test", webhook_url="https://example.org/hook",
+                            discord_webhook_url="https://discord.com/api/webhooks/test", _env_file=None)
+        settings = settings.model_copy(update={"notification_timeout_seconds": 0.02})
+        report = TopicReport(**ANALYSIS, topic="接口", from_date="2026-12-01", to_date="2026-12-02",
+                             source_urls=[SOURCE])
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            self.assertEqual(await send_alerts(client, settings, report), ["Webhook TimeoutError"])
 
     async def test_retries_search_and_writes_report(self):
         requests = []

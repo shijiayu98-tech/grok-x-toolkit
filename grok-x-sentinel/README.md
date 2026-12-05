@@ -4,6 +4,8 @@
 
 ## 本地运行
 
+下载 ZIP 后可在解压目录执行 `python install.py`。脚本会创建独立环境并首次生成 `.env`，完成后按输出的命令进行配置检查。使用源码时，可在仓库根目录执行 `python scripts/install.py grok-x-sentinel`。运行和测试时使用该环境中的 Python。以下命令也支持已有的 Python 环境。
+
 在 `grok-x-sentinel` 目录执行以下命令。使用任意 Python 3.11 或更新版本的环境。
 
 ```sh
@@ -34,8 +36,8 @@ python -m src.main --watch
 | `LOOKBACK_DAYS` | `1` | X 搜索起始日期距当前 UTC 日期的天数 |
 | `INTERVAL_SECONDS` | `3600` | 连续模式的轮间等待时间 |
 | `MAX_CONCURRENCY` | `3` | 同时处理的话题数上限 |
-| `XAI_TIMEOUT_SECONDS` | `120` | Grok 请求的网络操作超时，单位为秒 |
-| `NOTIFICATION_TIMEOUT_SECONDS` | `15` | 每个通知请求的网络操作超时，单位为秒 |
+| `XAI_TIMEOUT_SECONDS` | `120` | 每个话题分析的总时间上限，包含请求和重试等待，单位为秒 |
+| `NOTIFICATION_TIMEOUT_SECONDS` | `15` | 每个通知请求的总时间上限，单位为秒 |
 | `DEDUP_WINDOW_SECONDS` | `21600` | 连续模式的通知去重窗口，设为 `0` 可关闭 |
 | `DELIVERY_STATE_PATH` | `.sentinel-state/deliveries.sqlite3` | 去重状态路径。Compose 默认使用 `/app/state/deliveries.sqlite3` |
 | `WEBHOOK_URL` | 空 | 接收完整 JSON 报告的 HTTP 端点 |

@@ -22,7 +22,9 @@ def build_release(version: str, output: Path) -> None:
                 for name in sorted(source.namelist()):
                     if name.endswith("/"):
                         continue
-                    if name == "LICENSE":
+                    if name == "scripts/install.py":
+                        relative_name = "install.py"
+                    elif name == "LICENSE":
                         relative_name = name
                     elif name.startswith(f"{project}/"):
                         relative_name = name.removeprefix(f"{project}/")

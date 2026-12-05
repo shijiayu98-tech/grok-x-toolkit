@@ -4,6 +4,8 @@
 
 ## 安装与连接
 
+下载 ZIP 后，在解压目录执行 `python install.py`。脚本创建独立环境，首次生成 `.env`，并输出带有绝对路径的 `mcp-client.json`。填写密钥并按脚本输出的命令完成自检后，将该 JSON 中的服务器项合并到客户端配置。使用源码时，可在仓库根目录执行 `python scripts/install.py grok-mcp-bridge`。重复安装会保留已有 `.env`，重新生成的客户端配置跟随当前目录。
+
 在 `grok-mcp-bridge` 目录执行以下命令。
 
 ```sh
@@ -12,7 +14,7 @@ python -m pip install -r requirements.txt
 
 将 `.env.example` 复制为 `server.py` 同目录下的 `.env`，填写 `XAI_API_KEY`。客户端显式传入的同名环境变量优先。`XAI_BASE_URL` 默认是 `https://api.x.ai/v1`，`GROK_MODEL` 默认是 `grok-4.7`。
 
-连接客户端前可先运行 `python server.py --check-config` 校验配置和必填项。该命令不访问网络。`XAI_TIMEOUT_SECONDS` 默认为 `120`，用于设置 Grok 请求的网络操作超时。使用其他配置文件时，可在命令和客户端的 `args` 中加入 `--env-file` 及配置文件绝对路径。
+连接客户端前可先运行 `python server.py --check-config` 校验配置和必填项。该命令不访问网络。`XAI_TIMEOUT_SECONDS` 默认为 `120`，用于设置 Grok 请求的总时间上限。使用其他配置文件时，可在命令和客户端的 `args` 中加入 `--env-file` 及配置文件绝对路径。
 
 在 Cursor、Claude Desktop 或其他支持 `mcpServers` 的 MCP 客户端中加入以下配置。两处绝对路径分别指向安装了依赖的 Python 解释器和本项目的 `server.py`。Windows 路径可用 `/`，或在 JSON 中将每个反斜杠写成 `\\`。
 

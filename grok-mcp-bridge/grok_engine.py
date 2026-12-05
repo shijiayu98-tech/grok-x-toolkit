@@ -1,3 +1,4 @@
+import asyncio
 import json
 from typing import Any
 
@@ -23,7 +24,7 @@ class GrokEngine:
     async def _response(self, instructions: str, content: dict, **options: Any) -> str:
         self.settings.require_key()
         try:
-            response = await self.client.post(
+            response = await asyncio.wait_for(self.client.post(
                 f"{self.settings.base_url}/responses",
                 headers={"Authorization": f"Bearer {self.settings.api_key}"},
                 json={
@@ -35,11 +36,11 @@ class GrokEngine:
                     ],
                     **options,
                 },
-            )
+            ), timeout=self.settings.timeout_seconds)
             response.raise_for_status()
         except httpx.HTTPStatusError as error:
             raise ValueError(f"Grok 请求失败（HTTP {error.response.status_code}）") from None
-        except (httpx.HTTPError, httpx.InvalidURL) as error:
+        except (httpx.HTTPError, httpx.InvalidURL, TimeoutError) as error:
             raise ValueError(f"Grok 请求失败（{type(error).__name__}）") from None
 
         try:

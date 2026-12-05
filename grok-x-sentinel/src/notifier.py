@@ -60,11 +60,14 @@ async def send_alerts(
             if history.was_delivered(key):
                 return None
         try:
-            response = await client.post(url, json=payload, timeout=settings.notification_timeout_seconds)
+            response = await asyncio.wait_for(
+                client.post(url, json=payload, timeout=settings.notification_timeout_seconds),
+                timeout=settings.notification_timeout_seconds,
+            )
             response.raise_for_status()
         except httpx.HTTPStatusError as error:
             return f"{channel} HTTP {error.response.status_code}"
-        except (httpx.HTTPError, httpx.InvalidURL) as error:
+        except (httpx.HTTPError, httpx.InvalidURL, TimeoutError) as error:
             return f"{channel} {type(error).__name__}"
         if channel == "Telegram":
             try:

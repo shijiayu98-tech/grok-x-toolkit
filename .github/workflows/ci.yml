@@ -39,11 +39,19 @@ jobs:
           python ../scripts/build_release.py v0.0.0 --output ../dist
           python -m zipfile -e ../dist/${{ matrix.project }}-v0.0.0.zip ../dist/unpacked
           cd ../dist/unpacked/${{ matrix.project }}-v0.0.0
-          if [ -f server.py ]; then
-            python server.py --check-config
+          python install.py
+          python install.py
+          if [ -f .venv/Scripts/python.exe ]; then
+            runtime=.venv/Scripts/python.exe
           else
-            python -m src.main --check-config
+            runtime=.venv/bin/python
           fi
+          if [ -f server.py ]; then
+            "$runtime" server.py --check-config
+          else
+            "$runtime" -m src.main --check-config
+          fi
+          "$runtime" -m unittest discover -s tests -v
 
   docker:
     name: Sentinel 容器构建与入口检查
