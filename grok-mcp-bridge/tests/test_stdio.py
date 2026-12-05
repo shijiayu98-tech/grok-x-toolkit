@@ -75,6 +75,8 @@ class StdioTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual({tool.name for tool in tools.tools}, {
                     "ask_grok_analyst", "grok_structured_extractor",
                 })
+                for tool in tools.tools:
+                    self.assertNotIn("ctx", tool.inputSchema["properties"])
                 analysis = await session.call_tool("ask_grok_analyst", {
                     "query": "讨论焦点是什么？", "reference_data": "预计下周发布", "search_x": True,
                 })
@@ -101,4 +103,18 @@ class StdioTests(unittest.IsolatedAsyncioTestCase):
                 })
                 self.assertTrue(invalid_schema.isError)
                 self.assertIn("根类型为 object", invalid_schema.content[0].text)
+                remote_schema = dict(SCHEMA, properties={"quantity": {"$ref": "https://example.org/schema"}})
+                blocked = await session.call_tool("grok_structured_extractor", {
+                    "raw_text": "库存有三件", "schema_description": json.dumps(remote_schema),
+                })
+                self.assertTrue(blocked.isError)
+                self.assertIn("本地定义", blocked.content[0].text)
                 self.assertEqual(len(provider.requests), 3)
+
+                local_schema = dict(SCHEMA, properties={"quantity": {"$ref": "#/$defs/count"}},
+                                    **{"$defs": {"count": {"type": "integer"}}})
+                result = await session.call_tool("grok_structured_extractor", {
+                    "raw_text": "库存有三件", "schema_description": json.dumps(local_schema),
+                })
+                self.assertFalse(result.isError)
+                self.assertEqual(result.structuredContent, {"quantity": 3})

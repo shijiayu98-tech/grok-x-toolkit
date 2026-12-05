@@ -92,28 +92,29 @@ class GrokClient:
         if not isinstance(result, dict) or result.get("status") != "completed":
             raise ReportError("话题分析未完成")
 
-        output = result.get("output", [])
-        usage = (result.get("usage") or {}).get("server_side_tool_usage_details") or {}
-        if not usage.get("x_search_calls") and not any(
-            item.get("type") == "custom_tool_call" and item.get("call_id", "").startswith("xs_")
-            for item in output
-        ):
-            raise ReportError("响应未确认执行 X 搜索")
-
-        blocks = [
-            block for item in output if item.get("type") == "message"
-            for block in item.get("content", []) if block.get("type") == "output_text"
-        ]
         try:
+            output = result["output"]
+            usage = (result.get("usage") or {}).get("server_side_tool_usage_details") or {}
+            searched = usage.get("x_search_calls") or any(
+                item.get("type") == "custom_tool_call" and (item.get("call_id") or "").startswith("xs_")
+                for item in output
+            )
+            if not searched:
+                raise ReportError("响应未确认执行 X 搜索")
+
+            blocks = [
+                block for item in output if item.get("type") == "message"
+                for block in item.get("content", []) if block.get("type") == "output_text"
+            ]
             analysis = Analysis.model_validate_json("".join(block["text"] for block in blocks))
-        except (ValidationError, KeyError):
+            urls = [
+                annotation.get("url") for block in blocks
+                for annotation in block.get("annotations") or [] if annotation.get("type") == "url_citation"
+            ]
+        except (ValidationError, KeyError, TypeError, AttributeError):
             raise ReportError("上游报告格式无效") from None
 
-        urls = [
-            annotation.get("url", "") for block in blocks
-            for annotation in block.get("annotations", []) if annotation.get("type") == "url_citation"
-        ]
-        sources = list(dict.fromkeys(url for url in urls if POST_URL.fullmatch(url)))
+        sources = list(dict.fromkeys(url for url in urls if isinstance(url, str) and POST_URL.fullmatch(url)))
         return TopicReport(
             **analysis.model_dump(), topic=topic, from_date=start, to_date=end, source_urls=sources
         )

@@ -1,8 +1,10 @@
 import io
 import json
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from datetime import date
+from pathlib import Path
 from unittest.mock import patch
 
 import httpx
@@ -10,9 +12,10 @@ from pydantic import ValidationError
 from tenacity import wait_none
 
 from src.config import Settings
+from src.delivery_history import DeliveryHistory
 from src.grok_client import GrokClient, TopicReport
 from src.main import run_pipeline
-from src.notifier import format_message
+from src.notifier import format_message, send_alerts
 
 ANALYSIS = {
     "sentiment_score": 0.25,
@@ -107,6 +110,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
             httpx.Response(401),
             httpx.Response(200, json=upstream_reply(searched=False)),
             httpx.Response(200, json=upstream_reply(score=2)),
+            httpx.Response(200, json={"status": "completed", "output": [None]}),
         ])
 
         def respond(request):
@@ -114,15 +118,57 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
             return next(responses)
 
         settings = Settings(
-            xai_api_key="local-test", target_topics=["一", "二", "三"], max_concurrency=1,
+            xai_api_key="local-test", target_topics=["一", "二", "三", "四"], max_concurrency=1,
             webhook_url="https://example.org/hook", _env_file=None,
         )
         with self.assertLogs("src.main", "ERROR") as errors:
             async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
                 self.assertFalse(await run_pipeline(settings, client))
-        self.assertEqual(len(errors.output), 3)
-        for message, expected in zip(errors.output, ("HTTP 401", "未确认执行 X 搜索", "格式无效")):
+        self.assertEqual(len(errors.output), 4)
+        for message, expected in zip(errors.output, ("HTTP 401", "未确认执行 X 搜索", "格式无效", "格式无效")):
             self.assertIn(expected, message)
+
+    async def test_preview_skips_configured_destinations(self):
+        def respond(request):
+            self.assertEqual(request.url.host, "api.x.ai")
+            return httpx.Response(200, json=upstream_reply())
+
+        settings = Settings(xai_api_key="local-test", target_topics=["接口"],
+                            webhook_url="https://example.org/hook", _env_file=None)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+                self.assertTrue(await run_pipeline(settings, client, preview=True))
+        self.assertEqual(json.loads(output.getvalue())["topic"], "接口")
+
+    async def test_delivery_history_survives_restart_and_only_skips_successes(self):
+        deliveries = []
+
+        def respond(request):
+            deliveries.append(request.url.host)
+            status = 503 if request.url.host == "discord.com" and deliveries.count("discord.com") == 1 else 204
+            return httpx.Response(status)
+
+        settings = Settings(xai_api_key="local-test", webhook_url="https://example.org/hook",
+                            discord_webhook_url="https://discord.com/api/webhooks/test", _env_file=None)
+        report = TopicReport(**ANALYSIS, topic="接口", from_date="2026-12-01", to_date="2026-12-02",
+                             source_urls=[SOURCE])
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "state" / "delivery.sqlite3"
+                with patch("src.delivery_history.time.time", return_value=1000):
+                    with DeliveryHistory.open(path, 60) as history:
+                        self.assertEqual(await send_alerts(client, settings, report, history), ["Discord HTTP 503"])
+                with patch("src.delivery_history.time.time", return_value=1010):
+                    with DeliveryHistory.open(path, 60) as history:
+                        shifted = report.model_copy(update={"to_date": "2026-12-03"})
+                        self.assertEqual(await send_alerts(client, settings, shifted, history), [])
+                        self.assertEqual(await send_alerts(client, settings, shifted, history), [])
+                with patch("src.delivery_history.time.time", return_value=1080):
+                    with DeliveryHistory.open(path, 60) as history:
+                        history.prune()
+                        self.assertEqual(await send_alerts(client, settings, report, history), [])
+        self.assertEqual(deliveries, ["example.org", "discord.com", "discord.com", "example.org", "discord.com"])
 
     def test_requires_both_telegram_settings(self):
         with self.assertRaises(ValidationError):

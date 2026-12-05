@@ -1,5 +1,5 @@
-httpx>=0.28,<1
-jsonschema>=4.23,<5
-mcp>=1.23,<2
-python-dotenv>=1,<2
-referencing>=0.35,<1
+httpx==0.29.0
+jsonschema==4.26.0
+mcp==1.30.0
+python-dotenv==1.2.4
+referencing==0.37.0

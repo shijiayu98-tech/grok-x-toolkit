@@ -7,13 +7,14 @@ permissions:
 
 jobs:
   tests:
-    name: ${{ matrix.project }} · Python ${{ matrix.python }}
-    runs-on: ubuntu-latest
+    name: ${{ matrix.project }} · Python ${{ matrix.python }} · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         project: [grok-x-sentinel, grok-mcp-bridge]
         python: ['3.11', '3.13']
+        os: [ubuntu-latest, windows-latest]
     defaults:
       run:
         working-directory: ${{ matrix.project }}
@@ -27,7 +28,22 @@ jobs:
       - name: 安装依赖
         run: python -m pip install -r requirements.txt
       - name: 运行测试
+        env:
+          PYTHONUTF8: '1'
         run: python -m unittest discover -s tests -v
+      - name: 检查发布包中的启动入口
+        shell: bash
+        env:
+          XAI_API_KEY: local-test
+        run: |
+          python ../scripts/build_release.py v0.0.0 --output ../dist
+          python -m zipfile -e ../dist/${{ matrix.project }}-v0.0.0.zip ../dist/unpacked
+          cd ../dist/unpacked/${{ matrix.project }}-v0.0.0
+          if [ -f server.py ]; then
+            python server.py --check-config
+          else
+            python -m src.main --check-config
+          fi
 
   docker:
     name: Sentinel 容器构建与入口检查
@@ -37,9 +53,21 @@ jobs:
         working-directory: grok-x-sentinel
     steps:
       - uses: actions/checkout@v6
-      - name: 构建镜像并测试命令入口
+      - name: 构建镜像并检查启动入口和持久卷
         run: |
-          cp .env.example .env
+          printf 'XAI_API_KEY=local-test\n' > .env
           docker compose config --quiet
           docker compose build
-          docker compose run --rm grok-sentinel python -m src.main --help
+          docker compose run --rm grok-sentinel python -m src.main --check-config
+          docker compose run --rm -T grok-sentinel python - <<'PY'
+          from src.config import Settings
+          from src.delivery_history import DeliveryHistory
+          with DeliveryHistory.open(Settings().delivery_state_path, 60) as history:
+              history.record("compose-smoke")
+          PY
+          docker compose run --rm -T grok-sentinel python - <<'PY'
+          from src.config import Settings
+          from src.delivery_history import DeliveryHistory
+          with DeliveryHistory.open(Settings().delivery_state_path, 60) as history:
+              assert history.was_delivered("compose-smoke")
+          PY

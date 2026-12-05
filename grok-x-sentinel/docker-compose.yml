@@ -2,4 +2,9 @@ services:
   grok-sentinel:
     build: .
     env_file: .env
+    volumes:
+      - sentinel-state:/app/state
     restart: unless-stopped
+
+volumes:
+  sentinel-state:

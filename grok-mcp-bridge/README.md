@@ -12,6 +12,8 @@ python -m pip install -r requirements.txt
 
 将 `.env.example` 复制为 `server.py` 同目录下的 `.env`，填写 `XAI_API_KEY`。客户端显式传入的同名环境变量优先。`XAI_BASE_URL` 默认是 `https://api.x.ai/v1`，`GROK_MODEL` 默认是 `grok-4.7`。
 
+连接客户端前可先运行 `python server.py --check-config` 校验配置和必填项。该命令不访问网络。`XAI_TIMEOUT_SECONDS` 默认为 `120`，用于设置 Grok 请求的网络操作超时。使用其他配置文件时，可在命令和客户端的 `args` 中加入 `--env-file` 及配置文件绝对路径。
+
 在 Cursor、Claude Desktop 或其他支持 `mcpServers` 的 MCP 客户端中加入以下配置。两处绝对路径分别指向安装了依赖的 Python 解释器和本项目的 `server.py`。Windows 路径可用 `/`，或在 JSON 中将每个反斜杠写成 `\\`。
 
 ```json
@@ -47,6 +49,8 @@ python -m pip install -r requirements.txt
 
 期望结构为 `{"quantity": 3}`。配置错误、上游请求失败或结构校验失败时，工具通过 MCP 返回错误状态。
 
+工具只能解析以 `#` 开头的 Schema 引用。传入的查询与资料会发送到配置的 Grok API 地址。客户端连接后可先列出两个工具，再用上述示例验收提取流程。
+
 ## 测试
 
 ```sh
@@ -54,3 +58,10 @@ python -m unittest discover -s tests -v
 ```
 
 测试启动真实的 stdio 子进程，验证客户端能够发现并调用两个工具。上游响应由本地 HTTP 服务提供。
+
+| 故障表现 | 排查方式 |
+| --- | --- |
+| 客户端发现不到工具 | 确认 `command` 指向安装过本项目依赖的 Python，`args` 指向正确的 `server.py`，随后重新连接客户端 |
+| 配置错误或请求返回 `401` | 用客户端所用的 Python 执行 `--check-config`，检查 `.env`、环境变量优先级和密钥权限 |
+| 请求返回 `429` 或超时 | 检查账户限额，降低并发调用，或根据运行环境调整 `XAI_TIMEOUT_SECONDS` |
+| Schema 校验失败 | 核对 `required`、字段类型与 `additionalProperties`，并将外部定义放入本地 `$defs` |

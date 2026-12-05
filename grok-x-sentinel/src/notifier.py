@@ -1,9 +1,9 @@
 import asyncio
-import json
 
 import httpx
 
 from .config import Settings
+from .delivery_history import DeliveryHistory
 from .grok_client import TopicReport
 
 
@@ -29,7 +29,13 @@ def format_message(report: TopicReport, limit: int) -> str:
     return message + sources
 
 
-async def send_alerts(client: httpx.AsyncClient, settings: Settings, report: TopicReport) -> list[str]:
+def print_report(report: TopicReport) -> None:
+    print(report.model_dump_json(), flush=True)
+
+
+async def send_alerts(
+    client: httpx.AsyncClient, settings: Settings, report: TopicReport, history: DeliveryHistory | None = None
+) -> list[str]:
     destinations = []
     body = report.model_dump(mode="json")
     if settings.webhook_url:
@@ -45,16 +51,20 @@ async def send_alerts(client: httpx.AsyncClient, settings: Settings, report: Top
             "link_preview_options": {"is_disabled": True},
         }))
     if not destinations:
-        print(json.dumps(body, ensure_ascii=False), flush=True)
+        print_report(report)
         return []
 
     async def deliver(channel: str, url: str, payload: dict) -> str | None:
+        if history is not None:
+            key = history.key(channel, url, payload.get("chat_id", ""), report)
+            if history.was_delivered(key):
+                return None
         try:
-            response = await client.post(url, json=payload)
+            response = await client.post(url, json=payload, timeout=settings.notification_timeout_seconds)
             response.raise_for_status()
         except httpx.HTTPStatusError as error:
             return f"{channel} HTTP {error.response.status_code}"
-        except httpx.HTTPError as error:
+        except (httpx.HTTPError, httpx.InvalidURL) as error:
             return f"{channel} {type(error).__name__}"
         if channel == "Telegram":
             try:
@@ -62,6 +72,8 @@ async def send_alerts(client: httpx.AsyncClient, settings: Settings, report: Top
                     return "Telegram 返回发送失败"
             except (ValueError, AttributeError):
                 return "Telegram 响应格式无效"
+        if history is not None:
+            history.record(key)
         return None
 
     results = await asyncio.gather(*(deliver(*destination) for destination in destinations))
